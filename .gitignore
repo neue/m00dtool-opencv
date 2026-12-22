@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+# Downloaded by `packs build m00dtool-opencv`
+models/object_detection_yolox_2022nov.onnx
+models/image_segmentation_efficientsam_ti_2025april.onnx
+models/*.part

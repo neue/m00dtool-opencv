@@ -1,0 +1,774 @@
+# OpenCV filters for m00d, run by a Python worker. See README.md, and m00d's
+# docs/EXTERNAL_NODES.md for what each field means.
+
+[pack]
+id = "m00dtool-opencv"
+name = "OpenCV Filters"
+version = "0.1.0"
+api = 1
+description = "OpenCV in a Python worker: blurs, denoise, detail, edges, morphology, thresholds, painterly looks, colour maps, inpainting, and detectors for faces, objects, text, QR codes and shapes."
+authors = ["neue"]
+
+# The worker is Python. uv reads its dependencies from the top of worker/main.py and the
+# pinned versions from worker/main.py.lock, in an environment of its own.
+[worker]
+protocol = 1
+run = ["uv", "run", "--quiet", "--locked", "--script", "worker/main.py"]
+# `packs build` downloads the two large models (84 MB), each checked by its SHA-256. The
+# worker runs without it; only Object Detect and Select Object need what it fetches.
+build = ["uv", "run", "--quiet", "--script", "worker/fetch_models.py"]
+# What `packs trust` hashes. A change to any of these asks to trust the worker again.
+sources = ["worker/**/*.py", "worker/main.py.lock"]
+timeout_ms = 180000
+
+# ---------------------------------------------------------------------------------------
+# Blur
+
+[[node]]
+id = "gaussian-blur"
+kind = "process"
+title = "CV Gaussian Blur"
+category = "filters/opencv/blur"
+toolbar = false
+description = "OpenCV Gaussian blur, in linear light"
+icon = "icons/blur.svg"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "sigma",     kind = "slider", default = 4.0, min = 0.0, max = 100.0, pixels = true, wire = true },
+  { key = "direction", kind = "combo",  default = "Both", values = ["Both", "Horizontal", "Vertical"] },
+]
+neutral = { sigma = 0.0 }
+
+[[node]]
+id = "box-blur"
+kind = "process"
+title = "CV Box Blur"
+category = "filters/opencv/blur"
+toolbar = false
+description = "Mean of a square around each pixel. Three passes come close to a Gaussian"
+icon = "icons/blur.svg"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "radius", kind = "slider", default = 4.0, min = 0.0, max = 100.0, pixels = true, wire = true },
+  { key = "passes", kind = "number", default = 1, min = 1, max = 5, int = true },
+]
+neutral = { radius = 0.0 }
+
+[[node]]
+id = "median-blur"
+kind = "process"
+title = "CV Median Blur"
+category = "filters/opencv/blur"
+toolbar = false
+description = "Removes speckles and keeps edges. Above radius 2 it works at 8-bit precision"
+icon = "icons/blur.svg"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "radius", kind = "slider", default = 2.0, min = 0.0, max = 25.0, pixels = true, wire = true },
+]
+neutral = { radius = 0.0 }
+
+[[node]]
+id = "motion-blur"
+kind = "process"
+title = "CV Motion Blur"
+category = "filters/opencv/blur"
+toolbar = false
+description = "Blur along a line"
+icon = "icons/blur.svg"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "length", kind = "slider", default = 24.0, min = 0.0, max = 200.0, pixels = true, wire = true },
+  { key = "angle",  kind = "angle",  default = 0.0, wire = true },
+]
+neutral = { length = 0.0 }
+
+[[node]]
+id = "bilateral"
+kind = "process"
+title = "CV Bilateral Filter"
+category = "filters/opencv/blur"
+toolbar = false
+description = "Smooths flat areas and keeps edges. Large sizes are slow"
+icon = "icons/blur.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "sigma_space", kind = "slider", default = 4.0,  min = 0.0,  max = 16.0, pixels = true, label = "size" },
+  { key = "sigma_color", kind = "slider", default = 0.15, min = 0.01, max = 1.0,  label = "colour range", wire = true },
+  { key = "passes",      kind = "number", default = 1, min = 1, max = 5, int = true },
+  { key = "mix",         kind = "slider", default = 1.0,  min = 0.0,  max = 1.0,  wire = true },
+]
+neutral = { mix = 0.0 }
+
+# ---------------------------------------------------------------------------------------
+# Noise and detail
+
+[[node]]
+id = "nl-means-denoise"
+kind = "process"
+title = "CV NL-Means Denoise"
+category = "filters/opencv/detail"
+toolbar = false
+description = "Non-local means noise reduction, luma and colour apart"
+icon = "icons/detail.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "strength",        kind = "slider", default = 6.0, min = 0.0, max = 30.0, wire = true },
+  { key = "colour_strength", kind = "slider", default = 6.0, min = 0.0, max = 30.0, label = "colour strength" },
+  { key = "patch_size",      kind = "number", default = 7,  min = 3, max = 11, step = 2, int = true, label = "patch" },
+  { key = "search",          kind = "number", default = 21, min = 7, max = 35, step = 2, int = true },
+  { key = "mix",             kind = "slider", default = 1.0, min = 0.0, max = 1.0, wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "unsharp-mask"
+kind = "process"
+title = "CV Unsharp Mask"
+category = "filters/opencv/detail"
+toolbar = false
+description = "Sharpens by adding back what a Gaussian blur takes away"
+icon = "icons/detail.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "amount",    kind = "slider", default = 1.0, min = 0.0, max = 5.0, wire = true },
+  { key = "radius",    kind = "slider", default = 2.0, min = 0.0, max = 50.0, pixels = true },
+  { key = "threshold", kind = "slider", default = 0.0, min = 0.0, max = 0.25 },
+]
+neutral = { amount = 0.0 }
+
+[[node]]
+id = "detail-enhance"
+kind = "process"
+title = "CV Detail Enhance"
+category = "filters/opencv/detail"
+toolbar = false
+description = "Lifts fine texture while keeping edges clean"
+icon = "icons/detail.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "sigma_s", kind = "slider", default = 10.0, min = 1.0,  max = 200.0, pixels = true, label = "size" },
+  { key = "sigma_r", kind = "slider", default = 0.15, min = 0.01, max = 1.0,   label = "range" },
+  { key = "mix",     kind = "slider", default = 1.0,  min = 0.0,  max = 1.0,   wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "clahe"
+kind = "process"
+title = "CV CLAHE"
+category = "filters/opencv/detail"
+toolbar = false
+description = "Local contrast: adaptive histogram equalization of luma, with a limit"
+icon = "icons/color.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "clip_limit", kind = "slider", default = 2.0, min = 0.1, max = 10.0, label = "clip limit", wire = true },
+  { key = "tiles",      kind = "number", default = 8, min = 1, max = 32, int = true },
+  { key = "mix",        kind = "slider", default = 1.0, min = 0.0, max = 1.0, wire = true },
+]
+neutral = { mix = 0.0 }
+
+# ---------------------------------------------------------------------------------------
+# Edges
+
+[[node]]
+id = "canny"
+kind = "process"
+title = "CV Canny Edges"
+category = "filters/opencv/edges"
+toolbar = false
+description = "Thin, connected edges. The thresholds are parts of a black-to-white step"
+icon = "icons/edges.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "low",       kind = "slider", default = 0.08, min = 0.0, max = 1.0, wire = true },
+  { key = "high",      kind = "slider", default = 0.2,  min = 0.0, max = 1.0, wire = true },
+  { key = "blur",      kind = "slider", default = 1.0,  min = 0.0, max = 10.0, pixels = true },
+  { key = "aperture",  kind = "combo",  default = "3", values = ["3", "5", "7"] },
+  { key = "thickness", kind = "slider", default = 1.0,  min = 1.0, max = 10.0, pixels = true },
+  { key = "l2",        kind = "toggle", default = true, label = "L2 gradient" },
+  { key = "invert",    kind = "toggle", default = false },
+]
+
+[[node]]
+id = "gradient-edges"
+kind = "process"
+title = "CV Gradient Edges"
+category = "filters/opencv/edges"
+toolbar = false
+description = "Soft edges from a Sobel, Scharr or Laplacian derivative"
+icon = "icons/edges.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "derivative",  kind = "combo",  default = "Sobel", values = ["Sobel", "Scharr", "Laplacian"] },
+  { key = "strength",    kind = "slider", default = 1.0, min = 0.0, max = 8.0, wire = true },
+  { key = "blur",        kind = "slider", default = 0.0, min = 0.0, max = 10.0, pixels = true },
+  { key = "per_channel", kind = "toggle", default = false, label = "per channel" },
+  { key = "invert",      kind = "toggle", default = false },
+]
+
+[[node]]
+id = "emboss"
+kind = "process"
+title = "CV Emboss"
+category = "filters/opencv/edges"
+toolbar = false
+description = "A relief lit from one side"
+icon = "icons/edges.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "angle",    kind = "angle",  default = 225.0 },
+  { key = "distance", kind = "slider", default = 1.5, min = 0.0, max = 20.0, pixels = true },
+  { key = "strength", kind = "slider", default = 1.0, min = 0.0, max = 8.0, wire = true },
+  { key = "style",    kind = "combo",  default = "Grey", values = ["Grey", "Colour"] },
+  { key = "mix",      kind = "slider", default = 1.0, min = 0.0, max = 1.0, wire = true },
+]
+neutral = { mix = 0.0 }
+
+# ---------------------------------------------------------------------------------------
+# Morphology and thresholds
+
+[[node]]
+id = "morphology"
+kind = "process"
+title = "CV Morphology"
+category = "filters/opencv/morphology"
+toolbar = false
+description = "Erode, dilate, open, close, gradient, top hat and black hat. Large ellipses are slow"
+icon = "icons/morphology.svg"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "operation",  kind = "combo",  default = "Erode", values = ["Erode", "Dilate", "Open", "Close", "Gradient", "Top hat", "Black hat"] },
+  { key = "shape",      kind = "combo",  default = "Ellipse", values = ["Ellipse", "Rectangle", "Cross"] },
+  { key = "radius",     kind = "slider", default = 3.0, min = 0.0, max = 32.0, pixels = true, wire = true },
+  { key = "iterations", kind = "number", default = 1, min = 1, max = 10, int = true },
+  { key = "mix",        kind = "slider", default = 1.0, min = 0.0, max = 1.0, wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "threshold"
+kind = "process"
+title = "CV Threshold"
+category = "filters/opencv/threshold"
+toolbar = false
+description = "Black and white at a level, given or found by Otsu's or the triangle method"
+icon = "icons/threshold.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "method", kind = "combo",  default = "Manual", values = ["Manual", "Otsu", "Triangle"] },
+  { key = "level",  kind = "slider", default = 0.5, min = 0.0, max = 2.0, wire = true, visible_when = { method = "Manual" } },
+  { key = "invert", kind = "toggle", default = false },
+  { key = "status", kind = "header", info = "status" },
+]
+
+[[node]]
+id = "adaptive-threshold"
+kind = "process"
+title = "CV Adaptive Threshold"
+category = "filters/opencv/threshold"
+toolbar = false
+description = "Black and white against each pixel's surroundings, for uneven light"
+icon = "icons/threshold.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "method", kind = "combo",  default = "Gaussian", values = ["Gaussian", "Mean"] },
+  { key = "radius", kind = "slider", default = 12.0, min = 1.0,  max = 100.0, pixels = true },
+  { key = "offset", kind = "slider", default = 0.05, min = -0.5, max = 0.5, wire = true },
+  { key = "invert", kind = "toggle", default = false },
+]
+
+# ---------------------------------------------------------------------------------------
+# Looks
+
+[[node]]
+id = "edge-preserving"
+kind = "process"
+title = "CV Edge Preserving Smooth"
+category = "filters/opencv/looks"
+toolbar = false
+description = "Flattens texture and keeps edges, with OpenCV's domain transform"
+icon = "icons/looks.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "method",  kind = "combo",  default = "Recursive", values = ["Recursive", "Normalized"] },
+  { key = "sigma_s", kind = "slider", default = 60.0, min = 1.0,  max = 200.0, pixels = true, label = "size" },
+  { key = "sigma_r", kind = "slider", default = 0.4,  min = 0.01, max = 1.0,   label = "range" },
+  { key = "mix",     kind = "slider", default = 1.0,  min = 0.0,  max = 1.0,   wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "stylization"
+kind = "process"
+title = "CV Stylization"
+category = "filters/opencv/looks"
+toolbar = false
+description = "A watercolour look"
+icon = "icons/looks.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "sigma_s", kind = "slider", default = 60.0, min = 1.0,  max = 200.0, pixels = true, label = "size" },
+  { key = "sigma_r", kind = "slider", default = 0.45, min = 0.01, max = 1.0,   label = "range" },
+  { key = "mix",     kind = "slider", default = 1.0,  min = 0.0,  max = 1.0,   wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "pencil-sketch"
+kind = "process"
+title = "CV Pencil Sketch"
+category = "filters/opencv/looks"
+toolbar = false
+description = "A pencil drawing, in graphite or colour"
+icon = "icons/looks.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "style",   kind = "combo",  default = "Graphite", values = ["Graphite", "Colour"] },
+  { key = "sigma_s", kind = "slider", default = 60.0, min = 1.0,  max = 200.0, pixels = true, label = "size" },
+  { key = "sigma_r", kind = "slider", default = 0.08, min = 0.01, max = 1.0,   label = "range" },
+  { key = "shade",   kind = "slider", default = 0.035, min = 0.0, max = 0.1 },
+  { key = "pre_blur", kind = "slider", default = 1.0, min = 0.0,  max = 5.0,   pixels = true, label = "smooth" },
+  { key = "mix",     kind = "slider", default = 1.0,  min = 0.0,  max = 1.0,   wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "kuwahara"
+kind = "process"
+title = "CV Kuwahara"
+category = "filters/opencv/looks"
+toolbar = false
+description = "Flat painted strokes with sharp edges"
+icon = "icons/looks.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "radius", kind = "slider", default = 5.0, min = 0.0, max = 40.0, pixels = true, wire = true },
+  { key = "mix",    kind = "slider", default = 1.0, min = 0.0, max = 1.0,  wire = true },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "color-quantize"
+kind = "process"
+title = "CV Color Quantize"
+category = "filters/opencv/color"
+toolbar = false
+description = "Posterizes to the image's own main colours, found by k-means"
+icon = "icons/color.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "colors", kind = "number", default = 8, min = 2, max = 64, int = true, label = "colours", wire = true },
+  { key = "mix",    kind = "slider", default = 1.0, min = 0.0, max = 1.0, wire = true },
+  { key = "status", kind = "header", info = "status" },
+]
+neutral = { mix = 0.0 }
+
+[[node]]
+id = "color-map"
+kind = "process"
+title = "CV Color Map"
+category = "filters/opencv/color"
+toolbar = false
+description = "False colour by luma, with OpenCV's colormaps"
+icon = "icons/color.svg"
+domain = "Gamma"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "map",     kind = "combo",  default = "Viridis", values = ["Viridis", "Magma", "Inferno", "Plasma", "Cividis", "Turbo", "Jet", "Hot", "Bone", "Ocean", "Twilight", "Parula"] },
+  { key = "low",     kind = "slider", default = 0.0, min = 0.0, max = 1.0, wire = true },
+  { key = "high",    kind = "slider", default = 1.0, min = 0.0, max = 4.0, wire = true },
+  { key = "reverse", kind = "toggle", default = false },
+  { key = "mix",     kind = "slider", default = 1.0, min = 0.0, max = 1.0, wire = true },
+]
+neutral = { mix = 0.0 }
+
+# ---------------------------------------------------------------------------------------
+# Repair
+
+[[node]]
+id = "inpaint"
+kind = "process"
+title = "CV Inpaint"
+category = "filters/opencv/repair"
+toolbar = false
+description = "Fills what is white in the mask from its surroundings"
+icon = "icons/inpaint.svg"
+inputs  = [
+  { name = "image", type = "image" },
+  { name = "mask", type = "image" },
+]
+outputs = [{ name = "image", type = "image" }]
+params = [
+  { key = "method",    kind = "combo",  default = "Telea", values = ["Telea", "Navier-Stokes"] },
+  { key = "radius",    kind = "slider", default = 4.0, min = 1.0, max = 30.0, pixels = true },
+  { key = "grow",      kind = "slider", default = 2.0, min = 0.0, max = 32.0, pixels = true, label = "grow mask" },
+  { key = "threshold", kind = "slider", default = 0.5, min = 0.0, max = 1.0, label = "mask threshold" },
+  { key = "status",    kind = "header", info = "status" },
+]
+
+# ---------------------------------------------------------------------------------------
+# Detection
+
+# Outputs a mask of the faces, the image with them boxed, and the chosen face's box as
+# numbers (`face`, or the largest when that is 0) to wire into other nodes. Number outputs
+# need an m00d that has value outputs. The worker draws the body, a table of every face,
+# from the text the filter publishes.
+[[node]]
+id = "face-detect"
+kind = "process"
+title = "CV Face Detect"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Finds faces: a mask of them, and their coordinates to wire into other nodes"
+icon = "icons/faces.svg"
+size = [260, 640]
+preview = [1]
+body = "worker"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask",   type = "image" },
+  { name = "boxes",  type = "image" },
+  { name = "x",      type = "number" },
+  { name = "y",      type = "number" },
+  { name = "width",  type = "number" },
+  { name = "height", type = "number" },
+  { name = "count",  type = "number" },
+]
+params = [
+  { key = "model",         kind = "combo",  default = "YuNet", values = ["Frontal alt", "Frontal", "Profile", "YuNet"] },
+  { key = "confidence",    kind = "slider", default = 0.7,  min = 0.05, max = 0.99, visible_when = { model = "YuNet" } },
+  { key = "face",          kind = "number", default = 0, min = 0, max = 999, int = true, label = "face (0 = all)", wire = true },
+  { key = "min_neighbors", kind = "number", default = 5, min = 1, max = 20, int = true, label = "strictness (Haar)" },
+  { key = "min_size",      kind = "slider", default = 0.05, min = 0.01, max = 1.0, label = "min size" },
+  { key = "scale_step",    kind = "slider", default = 1.1,  min = 1.05, max = 1.5, label = "scale step (Haar)" },
+  { key = "detect_size",   kind = "number", default = 1280, min = 320, max = 4096, step = 64, int = true, label = "detect size" },
+  { key = "equalize",      kind = "toggle", default = true, label = "equalize (Haar)" },
+  { key = "shape",         kind = "combo",  default = "Rectangle", values = ["Rectangle", "Ellipse"], label = "mask shape" },
+  { key = "grow",          kind = "slider", default = 0.0,  min = -0.5, max = 1.0, wire = true },
+  { key = "feather",       kind = "slider", default = 0.0,  min = 0.0,  max = 100.0, pixels = true },
+  { key = "invert",        kind = "toggle", default = false },
+]
+
+[[node]]
+id = "cat-face-detect"
+kind = "process"
+title = "CV Cat Face Detect"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Finds cat faces seen from the front: a mask of them, and their coordinates"
+icon = "icons/cat.svg"
+size = [260, 640]
+preview = [1]
+body = "worker"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "boxes", type = "image" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+  { name = "count", type = "number" },
+]
+params = [
+  { key = "face", kind = "number", default = 0, min = 0, max = 999, int = true, label = "cat (0 = all)", wire = true },
+  { key = "min_neighbors", kind = "number", default = 3, min = 1, max = 20, int = true, label = "strictness" },
+  { key = "min_size", kind = "slider", default = 0.08, min = 0.01, max = 1.0, label = "min size" },
+  { key = "scale_step", kind = "slider", default = 1.03, min = 1.01, max = 1.5, label = "scale step" },
+  { key = "detect_size", kind = "number", default = 480, min = 192, max = 4096, step = 32, int = true, label = "detect size" },
+  { key = "equalize", kind = "toggle", default = true },
+  { key = "shape", kind = "combo", default = "Ellipse", values = ["Rectangle", "Ellipse"], label = "mask shape" },
+  { key = "grow", kind = "slider", default = 0.0, min = -0.5, max = 1.0, wire = true },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+]
+
+[[node]]
+id = "object-detect"
+kind = "process"
+title = "CV Object Detect"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Finds people, animals, vehicles and everyday things (the 80 COCO classes): a mask and boxes of them"
+icon = "icons/objects.svg"
+size = [260, 660]
+preview = [1]
+body = "worker"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "boxes", type = "image" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+  { name = "count", type = "number" },
+  { name = "label", type = "text" },
+]
+params = [
+  { key = "classes", kind = "text", default = "", label = "only (e.g. person, dog)", wire = true },
+  { key = "object", kind = "number", default = 0, min = 0, max = 999, int = true, label = "object (0 = all)", wire = true },
+  { key = "confidence", kind = "slider", default = 0.5, min = 0.05, max = 0.99 },
+  { key = "overlap", kind = "slider", default = 0.5, min = 0.1, max = 0.9, label = "overlap allowed" },
+  { key = "shape", kind = "combo", default = "Rectangle", values = ["Rectangle", "Ellipse"], label = "mask shape" },
+  { key = "grow", kind = "slider", default = 0.0, min = -0.5, max = 1.0, wire = true },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+]
+
+[[node]]
+id = "text-detect"
+kind = "process"
+title = "CV Text Detect"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Finds lines of text: a mask of them, and their coordinates. It does not read the words"
+icon = "icons/text.svg"
+size = [260, 560]
+preview = [1]
+body = "worker"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "boxes", type = "image" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+  { name = "count", type = "number" },
+]
+params = [
+  { key = "line", kind = "number", default = 0, min = 0, max = 999, int = true, label = "line (0 = all)", wire = true },
+  { key = "confidence", kind = "slider", default = 0.5, min = 0.1, max = 0.95 },
+  { key = "spread", kind = "slider", default = 1.6, min = 1.0, max = 3.0, label = "box spread" },
+  { key = "detect_size", kind = "number", default = 736, min = 320, max = 2048, step = 32, int = true, label = "detect size" },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+]
+
+[[node]]
+id = "select-object"
+kind = "process"
+title = "CV Select Object"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Masks the thing at a point or in a box: click or drag on the preview, or wire a box in from a detector"
+icon = "icons/select.svg"
+size = [260, 560]
+preview = [2]
+body = "worker"
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "cutout", type = "image" },
+  { name = "overlay", type = "image" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+]
+params = [
+  { key = "prompt", kind = "combo", default = "Point", values = ["Point", "Box"], label = "select by" },
+  { key = "x", kind = "number", default = -1, min = -1, max = 16384, pixels = true, wire = true },
+  { key = "y", kind = "number", default = -1, min = -1, max = 16384, pixels = true, wire = true },
+  { key = "width", kind = "number", default = 256, min = 1, max = 16384, pixels = true, wire = true, visible_when = { prompt = "Box" } },
+  { key = "height", kind = "number", default = 256, min = 1, max = 16384, pixels = true, wire = true, visible_when = { prompt = "Box" } },
+  { key = "expand", kind = "slider", default = 0.0, min = -100.0, max = 100.0, pixels = true, label = "grow mask" },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+]
+
+[[node]]
+id = "subject-mask"
+kind = "process"
+title = "CV Subject Mask"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Masks the main subject of a picture and cuts it out of its background"
+icon = "icons/subject.svg"
+size = [230, 420]
+preview = [1]
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "cutout", type = "image" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+]
+params = [
+  { key = "threshold", kind = "slider", default = 0.0, min = 0.0, max = 0.95, label = "cut at (0 = soft)" },
+  { key = "expand", kind = "slider", default = 0.0, min = -100.0, max = 100.0, pixels = true, label = "grow mask" },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+  { key = "shows_x", kind = "header", label = "x", info = "x" },
+  { key = "shows_y", kind = "header", label = "y", info = "y" },
+  { key = "shows_width", kind = "header", label = "width", info = "width" },
+  { key = "shows_height", kind = "header", label = "height", info = "height" },
+]
+
+[[node]]
+id = "find-object"
+kind = "process"
+title = "CV Find Object"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Finds the picture on the object input inside the image, also turned, scaled or at an angle, and lines the two up"
+icon = "icons/find.svg"
+size = [240, 520]
+preview = [1]
+inputs  = [{ name = "image", type = "image" }, { name = "object", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "boxes", type = "image" },
+  { name = "aligned", type = "image" },
+  { name = "flattened", type = "image", like = "object" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+  { name = "angle", type = "number" },
+  { name = "matches", type = "number" },
+  { name = "found", type = "number" },
+]
+params = [
+  { key = "method", kind = "combo", default = "SIFT", values = ["SIFT", "AKAZE", "ORB"] },
+  { key = "ratio", kind = "slider", default = 0.75, min = 0.5, max = 0.95, label = "match ratio" },
+  { key = "min_matches", kind = "number", default = 10, min = 6, max = 200, int = true, label = "matches needed" },
+  { key = "detect_size", kind = "number", default = 1600, min = 320, max = 4096, step = 64, int = true, label = "detect size" },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+  { key = "shows_status", kind = "header", label = "result", info = "status" },
+]
+
+[[node]]
+id = "read-qr"
+kind = "process"
+title = "CV Read QR"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Reads QR codes: the text of one, where it is, and a mask of them"
+icon = "icons/qr.svg"
+size = [240, 530]
+preview = [1]
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "boxes", type = "image" },
+  { name = "text", type = "text" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+  { name = "count", type = "number" },
+]
+params = [
+  { key = "code", kind = "number", default = 0, min = 0, max = 999, int = true, label = "code (0 = largest)", wire = true },
+  { key = "try_inverted", kind = "toggle", default = true, label = "try light on dark" },
+  { key = "grow", kind = "slider", default = 0.0, min = -0.5, max = 1.0, wire = true },
+  { key = "feather", kind = "slider", default = 0.0, min = 0.0, max = 100.0, pixels = true },
+  { key = "invert", kind = "toggle", default = false },
+  { key = "shows_text", kind = "header", label = "text", info = "text" },
+  { key = "shows_count", kind = "header", label = "count", info = "count" },
+  { key = "shows_status", kind = "header", label = "result", info = "status" },
+]
+
+[[node]]
+id = "mask-bounds"
+kind = "process"
+title = "CV Mask Bounds"
+category = "filters/opencv/detect"
+toolbar = false
+description = "Measures the shapes in a mask: their boxes, centres and area as numbers"
+icon = "icons/bounds.svg"
+size = [230, 560]
+preview = [1]
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "mask", type = "image" },
+  { name = "boxes", type = "image" },
+  { name = "x", type = "number" },
+  { name = "y", type = "number" },
+  { name = "width", type = "number" },
+  { name = "height", type = "number" },
+  { name = "center_x", type = "number" },
+  { name = "center_y", type = "number" },
+  { name = "area", type = "number" },
+  { name = "count", type = "number" },
+]
+params = [
+  { key = "source", kind = "combo", default = "Luma", values = ["Luma", "Alpha"], label = "read from" },
+  { key = "threshold", kind = "slider", default = 0.5, min = 0.0, max = 1.0 },
+  { key = "dark", kind = "toggle", default = false, label = "shapes are dark" },
+  { key = "region", kind = "number", default = 0, min = 0, max = 999, int = true, label = "shape (0 = all)", wire = true },
+  { key = "min_area", kind = "slider", default = 0.0005, min = 0.0, max = 0.5, label = "ignore under" },
+  { key = "shows_x", kind = "header", label = "x", info = "x" },
+  { key = "shows_y", kind = "header", label = "y", info = "y" },
+  { key = "shows_width", kind = "header", label = "width", info = "width" },
+  { key = "shows_height", kind = "header", label = "height", info = "height" },
+  { key = "shows_count", kind = "header", label = "count", info = "count" },
+]
+
+[[node]]
+id = "dominant-colors"
+kind = "process"
+title = "CV Dominant Colors"
+category = "filters/opencv/detect"
+toolbar = false
+description = "The main colours of a picture, as colour outputs to wire into other nodes"
+icon = "icons/palette.svg"
+size = [230, 360]
+preview = [0]
+inputs  = [{ name = "image", type = "image" }]
+outputs = [
+  { name = "swatches", type = "image" },
+  { name = "color1", type = "color" },
+  { name = "color2", type = "color" },
+  { name = "color3", type = "color" },
+  { name = "color4", type = "color" },
+  { name = "color5", type = "color" },
+]
+params = [
+  { key = "colors", kind = "number", default = 5, min = 1, max = 5, int = true },
+  { key = "order", kind = "combo", default = "Most common", values = ["Most common", "Darkest first"] },
+  { key = "seed", kind = "number", default = 0, min = 0, max = 9999, int = true },
+]
